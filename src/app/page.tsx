@@ -1,24 +1,35 @@
 import { Suspense } from "react";
 import Image from "next/image";
 import EmberField from "@/components/EmberField";
+import { getPublicRecruitment } from "@/lib/recruitment-public";
 import HomeCta, { HomeCtaFallback } from "./HomeCta";
-import RecruitmentSection, {
-  RecruitingLine,
-  RecruitingLineFallback,
-} from "./Recruitment";
+import RecruitmentPanel from "./Recruitment";
 
-export default function Page() {
+/**
+ * With listings, the logo is also capped by screen height, leaving room for
+ * the recruitment panel at the foot of the first screen: roughly 26rem covers
+ * the tagline, the call to action, the panel and the padding. The floor keeps
+ * it from shrinking to nothing on a very short window.
+ */
+const LOGO_WITH_PANEL = "max(200px, min(80vmin, 560px, calc(100svh - 26rem)))";
+
+export default async function Page() {
+  // Cached, so this is part of the prerendered shell rather than a stream.
+  const jobs = await getPublicRecruitment();
+  const recruiting = jobs.length > 0;
+
   return (
     <main className="relative bg-black">
-      {/* The first screen: unchanged, still exactly one viewport tall. */}
-      <section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-6 py-14">
+      {/* One screen tall. The logo block fills the space above the panel and
+          centres in it; without listings it centres on the whole screen. */}
+      <section className="relative flex min-h-svh flex-col items-center overflow-hidden px-6 pb-6 pt-10">
         <EmberField sourceSelector="#guild-logo" />
 
         <h1 className="sr-only">
           Onslaught&apos;s Reckoning — EU Horde PvP guild for WoW Forever
         </h1>
 
-        <div className="relative z-10 flex flex-col items-center">
+        <div className="relative z-10 flex flex-1 flex-col items-center justify-center">
           <div className="relative">
             <div
               aria-hidden
@@ -32,7 +43,10 @@ export default function Page() {
               height={1254}
               priority
               className="relative w-[min(80vmin,560px)] select-none"
-              style={{ mixBlendMode: "screen" }}
+              style={{
+                mixBlendMode: "screen",
+                ...(recruiting && { width: LOGO_WITH_PANEL }),
+              }}
             />
             <Image
               aria-hidden
@@ -56,25 +70,26 @@ export default function Page() {
             <span>EU</span>
           </div>
 
-          <Suspense fallback={<RecruitingLineFallback />}>
-            <RecruitingLine />
-          </Suspense>
+          {/* Only while something is listed, so the page never claims to
+              recruit when it isn't. */}
+          {recruiting && (
+            <p className="font-display mt-5 text-center text-sm uppercase tracking-[0.3em] text-amber-200/90 sm:text-base">
+              Now Recruiting
+            </p>
+          )}
 
           {/* Reads the session and the returning-visitor cookie, so it streams
               in behind a fixed-height placeholder. Everything above it, the
               logo and its fire, stays in the static shell. */}
-          <div className="mt-10">
+          <div className={recruiting ? "mt-7" : "mt-10"}>
             <Suspense fallback={<HomeCtaFallback />}>
               <HomeCta />
             </Suspense>
           </div>
         </div>
-      </section>
 
-      {/* Below the fold, and only when an admin has listed something. */}
-      <Suspense fallback={null}>
-        <RecruitmentSection />
-      </Suspense>
+        {recruiting && <RecruitmentPanel jobs={jobs} />}
+      </section>
 
       <svg aria-hidden focusable="false" className="absolute h-0 w-0">
         <defs>

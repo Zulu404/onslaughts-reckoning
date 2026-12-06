@@ -1,9 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, updateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireAdmin } from "@/lib/admin";
 import { NOTE_MAX, isValidPriority } from "@/lib/recruitment";
+import { RECRUITMENT_TAG } from "@/lib/recruitment-public";
 import { createClient } from "@/lib/supabase/server";
 import { classCanFillRole, isValidClass, isValidRole } from "@/lib/wow";
 
@@ -11,7 +12,9 @@ const PAGE = "/admin/recruitment";
 
 function refresh() {
   revalidatePath(PAGE);
-  revalidatePath("/");
+  // The home page reads a cached copy; this expires it so the next visitor
+  // sees the change straight away.
+  updateTag(RECRUITMENT_TAG);
 }
 
 /** Returns the clean values, or the reason they were refused. */
