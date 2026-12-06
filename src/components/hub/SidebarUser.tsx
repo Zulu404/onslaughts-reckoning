@@ -73,6 +73,9 @@ export default async function SidebarUser() {
             altCount > 0 ? `My Characters (${characters.length})` : "My Characters"
           }
         />
+        {/* Only a convenience: the page and the database both check for
+            themselves, so hiding the link is not what keeps others out. */}
+        {member.is_officer && <NavLink href="/admin" label="Admin" />}
       </div>
 
       <form action={signOut} className="mt-1 px-2">

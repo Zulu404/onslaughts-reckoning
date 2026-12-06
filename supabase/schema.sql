@@ -48,6 +48,9 @@ create index if not exists characters_member_idx on public.characters (member_id
 
 -- ──────────────────────────────────────────────────────────────── helpers ────
 
+-- The site calls these people admins; the column and function keep their
+-- original officer name so no migration is needed.
+--
 -- SECURITY DEFINER so that policies on `members` can call it without
 -- recursively triggering those same policies.
 create or replace function public.is_officer()
@@ -186,11 +189,12 @@ as $$
 declare
   v_member uuid;
 begin
+  -- Admins can set anyone's main, everyone else only their own.
   select m.id into v_member
     from public.members m
     join public.characters c on c.member_id = m.id
    where c.id = p_character_id
-     and m.user_id = auth.uid();
+     and (m.user_id = auth.uid() or public.is_officer());
 
   if v_member is null then
     raise exception 'character not found or not yours';
@@ -234,6 +238,76 @@ begin
 end;
 $$;
 
+-- Any admin can grant or revoke admin, but never down to zero admins, or
+-- the guild would need the SQL editor to get back in.
+create or replace function public.set_admin(
+    p_member_id uuid,
+    p_is_admin  boolean)
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+begin
+  -- Locking every admin row first serialises concurrent changes: two admins
+  -- demoting each other at the same moment cannot both pass the check below.
+  -- The admin check comes after the lock so it sees the settled state.
+  perform 1 from public.members where is_officer for update;
+
+  if not public.is_officer() then
+    raise exception 'admins only';
+  end if;
+
+  if not p_is_admin and not exists (
+    select 1 from public.members where is_officer and id <> p_member_id
+  ) then
+    raise exception 'last admin';
+  end if;
+
+  update public.members set is_officer = p_is_admin where id = p_member_id;
+  if not found then
+    raise exception 'member not found';
+  end if;
+end;
+$$;
+
+-- Removes a player and, by cascade, all their characters. Their Discord
+-- login is untouched, so they can sign in again and re-register.
+create or replace function public.remove_member(p_member_id uuid)
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+declare
+  v_user uuid;
+begin
+  -- Same locking as set_admin, so this cannot race it to zero admins.
+  perform 1 from public.members where is_officer for update;
+
+  if not public.is_officer() then
+    raise exception 'admins only';
+  end if;
+
+  select user_id into v_user from public.members where id = p_member_id;
+  if v_user is null then
+    raise exception 'member not found';
+  end if;
+  -- An admin removing themselves would be signed in with no profile and,
+  -- if they were the last admin, leave nobody able to undo it.
+  if v_user = auth.uid() then
+    raise exception 'cannot remove yourself';
+  end if;
+  if not exists (
+    select 1 from public.members where is_officer and id <> p_member_id
+  ) then
+    raise exception 'last admin';
+  end if;
+
+  delete from public.members where id = p_member_id;
+end;
+$$;
+
 -- ──────────────────────────────────────────────────────────────────── rls ────
 
 alter table public.members    enable row level security;
@@ -268,12 +342,14 @@ drop policy if exists characters_update on public.characters;
 create policy characters_update on public.characters
   for update using (
     member_id in (select id from public.members where user_id = auth.uid())
+    or public.is_officer()
   );
 
 drop policy if exists characters_delete on public.characters;
 create policy characters_delete on public.characters
   for delete using (
     member_id in (select id from public.members where user_id = auth.uid())
+    or public.is_officer()
   );
 
 -- ─────────────────────────────────────────────────────────── public roster ────

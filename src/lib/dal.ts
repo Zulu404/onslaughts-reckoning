@@ -100,3 +100,40 @@ export const getRoster = cache(async (): Promise<RosterEntry[]> => {
 
   return (data as RosterEntry[] | null) ?? [];
 });
+
+export interface AdminPlayer {
+  id: string;
+  discord_username: string | null;
+  is_officer: boolean;
+  created_at: string;
+  characters: Character[];
+}
+
+/**
+ * Every player with all their characters, for the admin page. Row level
+ * security only returns other people's rows to an admin, so a non-admin
+ * calling this gets back just themselves rather than an error.
+ */
+export const getAdminPlayers = cache(async (): Promise<AdminPlayer[]> => {
+  const member = await getMember();
+  if (!member?.is_officer) return [];
+
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("members")
+    .select("id, discord_username, is_officer, created_at, characters(*)")
+    .order("created_at", { ascending: true });
+
+  if (error) console.error("[dal.getAdminPlayers]", error.message);
+
+  const players = (data as AdminPlayer[] | null) ?? [];
+  // Main first, then alts in the order they were registered, as elsewhere.
+  for (const p of players) {
+    p.characters.sort(
+      (a, b) =>
+        Number(b.is_main) - Number(a.is_main) ||
+        a.created_at.localeCompare(b.created_at),
+    );
+  }
+  return players;
+});
