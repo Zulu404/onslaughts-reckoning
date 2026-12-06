@@ -13,7 +13,13 @@ export const metadata: Metadata = {
 export default function JoinPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    edit?: string;
+    invalid?: string;
+    class?: string;
+    role?: string;
+  }>;
 }) {
   return (
     <HubShell>

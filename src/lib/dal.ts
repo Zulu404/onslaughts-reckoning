@@ -3,6 +3,7 @@ import "server-only";
 import { cache } from "react";
 import { createClient } from "./supabase/server";
 import { authConfigured } from "./supabase/config";
+import { sortJobs, type RecruitmentJob } from "./recruitment";
 
 export interface Member {
   id: string;
@@ -136,4 +137,17 @@ export const getAdminPlayers = cache(async (): Promise<AdminPlayer[]> => {
     );
   }
   return players;
+});
+
+/** Public: open recruitment listings for the home page, best first. */
+export const getRecruitment = cache(async (): Promise<RecruitmentJob[]> => {
+  if (!authConfigured) return [];
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("recruitment")
+    .select("id, class, role, priority, note, created_at");
+
+  if (error) console.error("[dal.getRecruitment]", error.message);
+
+  return sortJobs((data as RecruitmentJob[] | null) ?? []);
 });

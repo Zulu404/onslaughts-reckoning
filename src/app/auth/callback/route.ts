@@ -1,8 +1,10 @@
+import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { authConfigured } from "@/lib/supabase/config";
 import { siteOrigin } from "@/lib/site";
 import { RETURNING_COOKIE } from "@/app/HomeCta";
+import { NEXT_COOKIE, safeNext } from "@/lib/next-path";
 
 /**
  * Discord sends the player back here with a one-time code. We trade it for a
@@ -66,7 +68,11 @@ export async function GET(request: Request) {
     }
   }
 
-  const response = NextResponse.redirect(`${origin}/join`);
+  // Re-validated here, not trusted because the sign-in action set it: the
+  // cookie arrives from the browser like any other input.
+  const next = safeNext((await cookies()).get(NEXT_COOKIE)?.value) ?? "/join";
+  const response = NextResponse.redirect(`${origin}${next}`);
+  response.cookies.delete(NEXT_COOKIE);
 
   // Remembers that this browser has an account, so the landing page can say
   // "Log In" instead of "Register" next time. Not used for any authorization.

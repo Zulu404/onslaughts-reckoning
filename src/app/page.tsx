@@ -2,67 +2,79 @@ import { Suspense } from "react";
 import Image from "next/image";
 import EmberField from "@/components/EmberField";
 import HomeCta, { HomeCtaFallback } from "./HomeCta";
+import RecruitmentSection, {
+  RecruitingLine,
+  RecruitingLineFallback,
+} from "./Recruitment";
 
 export default function Page() {
   return (
-    <main className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-black px-6 py-14">
-      <EmberField sourceSelector="#guild-logo" />
+    <main className="relative bg-black">
+      {/* The first screen: unchanged, still exactly one viewport tall. */}
+      <section className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden px-6 py-14">
+        <EmberField sourceSelector="#guild-logo" />
 
-      <h1 className="sr-only">
-        Onslaught&apos;s Reckoning — EU Horde PvP guild for WoW Forever
-      </h1>
+        <h1 className="sr-only">
+          Onslaught&apos;s Reckoning — EU Horde PvP guild for WoW Forever
+        </h1>
 
-      <div className="relative z-10 flex flex-col items-center">
-        <div className="relative">
-          <div
-            aria-hidden
-            className="logo-halo pointer-events-none absolute -inset-[10%]"
-          />
-          <Image
-            id="guild-logo"
-            src="/logo.jpg"
-            alt="Onslaught's Reckoning"
-            width={1253}
-            height={1254}
-            priority
-            className="relative w-[min(80vmin,560px)] select-none"
-            style={{ mixBlendMode: "screen" }}
-          />
-          <Image
-            aria-hidden
-            alt=""
-            src="/logo.jpg"
-            width={1253}
-            height={1254}
-            className="logo-fire pointer-events-none absolute inset-0 h-full w-full select-none"
-          />
-        </div>
+        <div className="relative z-10 flex flex-col items-center">
+          <div className="relative">
+            <div
+              aria-hidden
+              className="logo-halo pointer-events-none absolute -inset-[10%]"
+            />
+            <Image
+              id="guild-logo"
+              src="/logo.jpg"
+              alt="Onslaught's Reckoning"
+              width={1253}
+              height={1254}
+              priority
+              className="relative w-[min(80vmin,560px)] select-none"
+              style={{ mixBlendMode: "screen" }}
+            />
+            <Image
+              aria-hidden
+              alt=""
+              src="/logo.jpg"
+              width={1253}
+              height={1254}
+              className="logo-fire pointer-events-none absolute inset-0 h-full w-full select-none"
+            />
+          </div>
 
-        <div className="-mt-4 flex items-center gap-3 text-[10px] uppercase tracking-[0.28em] text-stone-400 sm:-mt-6 sm:gap-4 sm:text-xs">
-          <span>Horde</span>
-          <span aria-hidden className="text-orange-700/70">
-            &bull;
-          </span>
-          <span>PvP Ruleset</span>
-          <span aria-hidden className="text-orange-700/70">
-            &bull;
-          </span>
-          <span>EU</span>
-        </div>
+          <div className="-mt-4 flex items-center gap-3 text-[10px] uppercase tracking-[0.28em] text-stone-400 sm:-mt-6 sm:gap-4 sm:text-xs">
+            <span>Horde</span>
+            <span aria-hidden className="text-orange-700/70">
+              &bull;
+            </span>
+            <span>PvP Ruleset</span>
+            <span aria-hidden className="text-orange-700/70">
+              &bull;
+            </span>
+            <span>EU</span>
+          </div>
 
-        <p className="font-display mt-5 text-center text-sm uppercase tracking-[0.3em] text-amber-200/90 sm:text-base">
-          Now Recruiting
-        </p>
-
-        {/* Reads the session and the returning-visitor cookie, so it streams
-            in behind a fixed-height placeholder. Everything above it, the
-            logo and its fire, stays in the static shell. */}
-        <div className="mt-10">
-          <Suspense fallback={<HomeCtaFallback />}>
-            <HomeCta />
+          <Suspense fallback={<RecruitingLineFallback />}>
+            <RecruitingLine />
           </Suspense>
+
+          {/* Reads the session and the returning-visitor cookie, so it streams
+              in behind a fixed-height placeholder. Everything above it, the
+              logo and its fire, stays in the static shell. */}
+          <div className="mt-10">
+            <Suspense fallback={<HomeCtaFallback />}>
+              <HomeCta />
+            </Suspense>
+          </div>
         </div>
-      </div>
+      </section>
+
+      {/* Below the fold, and only when an admin has listed something. */}
+      <Suspense fallback={null}>
+        <RecruitmentSection />
+      </Suspense>
 
       <svg aria-hidden focusable="false" className="absolute h-0 w-0">
         <defs>

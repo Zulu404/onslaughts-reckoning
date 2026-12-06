@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import HubShell, { PageTitle } from "@/components/hub/HubShell";
 import PanelSkeleton from "@/components/PanelSkeleton";
 import AdminBody from "./AdminBody";
+import AdminTabs from "./AdminTabs";
 
 export const metadata: Metadata = {
   title: "Admin — Onslaught's Reckoning",
@@ -20,6 +21,7 @@ export default function AdminPage({
         <PageTitle subtitle="Players, characters and admin rights">
           Admin
         </PageTitle>
+        <AdminTabs />
 
         <Suspense fallback={<PanelSkeleton rows={5} />}>
           <AdminBody searchParams={searchParams} />

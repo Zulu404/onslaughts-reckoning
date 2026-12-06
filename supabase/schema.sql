@@ -376,6 +376,44 @@ create or replace view public.roster as
 
 grant select on public.roster to anon, authenticated;
 
+-- ──────────────────────────────────────────────────────────── recruitment ────
+
+-- Open "jobs" shown on the home page. One listing per class and role, so the
+-- same job cannot be posted twice. Public to read, admins only to change.
+create table if not exists public.recruitment (
+  id         uuid primary key default gen_random_uuid(),
+  class      text not null check (class in (
+               'Druid', 'Hunter', 'Mage', 'Paladin', 'Priest',
+               'Rogue', 'Shaman', 'Warlock', 'Warrior')),
+  role       text not null check (role in ('Tank', 'Heal', 'Damage')),
+  priority   text not null default 'Medium'
+               check (priority in ('High', 'Medium', 'Low')),
+  note       text check (note is null or char_length(note) <= 140),
+  created_at timestamptz not null default now(),
+  unique (class, role)
+);
+
+alter table public.recruitment enable row level security;
+
+drop policy if exists recruitment_select on public.recruitment;
+create policy recruitment_select on public.recruitment
+  for select using (true);
+
+drop policy if exists recruitment_insert on public.recruitment;
+create policy recruitment_insert on public.recruitment
+  for insert with check (public.is_officer());
+
+drop policy if exists recruitment_update on public.recruitment;
+create policy recruitment_update on public.recruitment
+  for update using (public.is_officer());
+
+drop policy if exists recruitment_delete on public.recruitment;
+create policy recruitment_delete on public.recruitment
+  for delete using (public.is_officer());
+
+grant select on public.recruitment to anon, authenticated;
+grant insert, update, delete on public.recruitment to authenticated;
+
 -- ─────────────────────────────────────────────────────── first officer ────
 -- Sign in through the site once, then run this with your own Discord username
 -- to give yourself the officer view:

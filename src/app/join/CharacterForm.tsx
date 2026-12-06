@@ -7,7 +7,18 @@ import { addCharacter, type FormState } from "./actions";
 const MAX_PROFESSIONS = 2;
 const initialState: FormState = {};
 
-export default function CharacterForm({ isFirst }: { isFirst: boolean }) {
+export interface Prefill {
+  wowClass: string;
+  role: string;
+}
+
+export default function CharacterForm({
+  isFirst,
+  prefill,
+}: {
+  isFirst: boolean;
+  prefill?: Prefill | null;
+}) {
   const [state, action, pending] = useActionState(addCharacter, initialState);
 
   // Remounting after a successful save clears both the uncontrolled inputs and
@@ -19,6 +30,9 @@ export default function CharacterForm({ isFirst }: { isFirst: boolean }) {
       pending={pending}
       error={state.error}
       isFirst={isFirst}
+      // Only the first, untouched form takes the recruitment card's choice;
+      // after a save the fresh form starts blank as usual.
+      prefill={state.savedAt ? null : prefill}
     />
   );
 }
@@ -28,14 +42,16 @@ function Fields({
   pending,
   error,
   isFirst,
+  prefill,
 }: {
   action: (formData: FormData) => void;
   pending: boolean;
   error?: string;
   isFirst: boolean;
+  prefill?: Prefill | null;
 }) {
-  const [wowClass, setWowClass] = useState("");
-  const [role, setRole] = useState("");
+  const [wowClass, setWowClass] = useState(prefill?.wowClass ?? "");
+  const [role, setRole] = useState(prefill?.role ?? "");
   const [professions, setProfessions] = useState<string[]>([]);
 
   // Roles come from the class, so a Mage is never offered Tank.

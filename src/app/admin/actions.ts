@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { getMember } from "@/lib/dal";
+import { requireAdmin } from "@/lib/admin";
 import {
   classCanFillRole,
   isValidClass,
@@ -12,17 +12,6 @@ import {
 } from "@/lib/wow";
 
 const MAX_PROFESSIONS = 2;
-
-/**
- * The database is the real gatekeeper: its policies and functions refuse a
- * non-admin regardless. Checking here as well stops a stale page from even
- * attempting the write.
- */
-async function requireAdmin() {
-  const member = await getMember();
-  if (!member?.is_officer) redirect("/admin");
-  return member;
-}
 
 function refresh() {
   revalidatePath("/admin");

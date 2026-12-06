@@ -5,7 +5,8 @@ import { authConfigured } from "@/lib/supabase/config";
 import { signInWithDiscord } from "@/app/auth/actions";
 import { DISCORD_INVITE } from "@/components/DiscordLink";
 import CharacterForm from "./CharacterForm";
-import { getClass } from "@/lib/wow";
+import { classCanFillRole, getClass, isValidClass } from "@/lib/wow";
+import { joinWith } from "@/lib/next-path";
 import { deleteCharacter, setMainCharacter, updateCharacter } from "./actions";
 
 const ERRORS: Record<string, string> = {
@@ -182,9 +183,26 @@ function CharacterRow({ character }: { character: Character }) {
 export default async function JoinBody({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string; edit?: string; invalid?: string }>;
+  searchParams: Promise<{
+    error?: string;
+    edit?: string;
+    invalid?: string;
+    class?: string;
+    role?: string;
+  }>;
 }) {
-  const { error, edit, invalid } = await searchParams;
+  const { error, edit, invalid, class: wantClass, role: wantRole } =
+    await searchParams;
+
+  // Set by a recruitment card on the home page. Anything that is not a real
+  // class and role pairing is ignored rather than half-applied.
+  const prefill =
+    wantClass &&
+    wantRole &&
+    isValidClass(wantClass) &&
+    classCanFillRole(wantClass, wantRole)
+      ? { wowClass: wantClass, role: wantRole }
+      : null;
   const user = await getUser();
   const member = user ? await getMember() : null;
   const characters = member ? await getMyCharacters() : [];
@@ -230,6 +248,13 @@ export default async function JoinBody({
             roll. We use Discord so officers know who to contact.
           </p>
           <form action={signInWithDiscord} className="mt-5">
+            {prefill && (
+              <input
+                type="hidden"
+                name="next"
+                value={joinWith(prefill.wowClass, prefill.role)}
+              />
+            )}
             <button type="submit" className="btn btn-ember">
               Sign in with Discord
             </button>
@@ -298,7 +323,7 @@ export default async function JoinBody({
           )}
 
           <div className="mt-6">
-            <CharacterForm isFirst={characters.length === 0} />
+            <CharacterForm isFirst={characters.length === 0} prefill={prefill} />
           </div>
 
           <p className="mt-6 text-sm text-stone-500">
