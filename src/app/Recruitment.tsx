@@ -33,7 +33,9 @@ function JobCard({ job }: { job: RecruitmentJob }) {
                 {job.role}
               </span>
             </span>
-            <PriorityBadge priority={job.priority} />
+            <span className="self-start">
+              <PriorityBadge priority={job.priority} size="sm" />
+            </span>
           </span>
 
           {job.note && (

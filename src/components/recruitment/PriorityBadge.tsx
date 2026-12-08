@@ -6,10 +6,21 @@ const TONE: Record<Priority, string> = {
   Low: "border-stone-700 bg-stone-800/40 text-stone-400",
 };
 
-export default function PriorityBadge({ priority }: { priority: Priority }) {
+const SIZE = {
+  md: "px-2 py-0.5 text-[10px] tracking-wider",
+  sm: "px-1.5 py-px text-[8px] leading-tight tracking-wide",
+};
+
+export default function PriorityBadge({
+  priority,
+  size = "md",
+}: {
+  priority: Priority;
+  size?: keyof typeof SIZE;
+}) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wider ${TONE[priority] ?? TONE.Low}`}
+      className={`inline-flex shrink-0 items-center rounded-full border uppercase ${SIZE[size]} ${TONE[priority] ?? TONE.Low}`}
     >
       {priority} priority
     </span>
