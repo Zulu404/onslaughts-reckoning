@@ -4,11 +4,24 @@ import { useState } from "react";
 import { useHydrated } from "@/components/raids/useHydrated";
 import { RAID_NOTE_MAX, RAID_SIZES, TITLE_MAX, type Raid } from "@/lib/raids";
 
-/** "2026-12-12T20:00" in the browser's own timezone, for datetime-local. */
-function toLocalInput(iso: string) {
+const DEFAULT_TIME = "20:00";
+
+const pad = (n: number) => String(n).padStart(2, "0");
+
+/** Date and time parts in the browser's own timezone, for the inputs. */
+function toLocalParts(iso: string) {
   const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return {
+    date: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`,
+    time: `${pad(d.getHours())}:${pad(d.getMinutes())}`,
+  };
+}
+
+/** The exact moment the admin picked, or "" until both parts are filled. */
+function toIso(date: string, time: string) {
+  if (!date || !time) return "";
+  const d = new Date(`${date}T${time}`);
+  return Number.isNaN(d.getTime()) ? "" : d.toISOString();
 }
 
 /** Used both to create a raid and, pre-filled, to edit one. */
@@ -21,21 +34,27 @@ export default function RaidForm({
   action: (formData: FormData) => void;
   submitLabel: string;
 }) {
-  // Filled in after mount: the server does not know the admin's timezone,
-  // and the input has to show their local time.
+  // An existing raid's time is shown in the admin's own timezone, which the
+  // server cannot know, so it is filled in once the page has loaded.
+  //
+  // Separate date and time fields rather than one datetime-local: some
+  // browsers report that one as empty until every part of it is filled in,
+  // which left the submit button looking dead with no reason given.
   const hydrated = useHydrated();
-  const [edited, setLocal] = useState<string | null>(null);
-  const local =
-    edited ?? (hydrated && raid ? toLocalInput(raid.starts_at) : "");
+  const saved = hydrated && raid ? toLocalParts(raid.starts_at) : null;
+  const [date, setDate] = useState<string | null>(null);
+  const [time, setTime] = useState<string | null>(null);
+  const dateValue = date ?? saved?.date ?? "";
+  const timeValue = time ?? saved?.time ?? (raid ? "" : DEFAULT_TIME);
 
-  // The input has no timezone, so the browser converts it to an exact
-  // moment before it is sent; the server then stores that moment.
-  const iso = local ? new Date(local).toISOString() : "";
+  // The fields have no timezone, so the browser converts them to an exact
+  // moment before sending; the server stores that moment.
+  const iso = toIso(dateValue, timeValue);
   const id = raid?.id ?? "new";
 
   return (
-    <form action={action} className="grid gap-3 sm:grid-cols-2">
-      <div className="sm:col-span-2">
+    <form action={action} className="grid gap-3 sm:grid-cols-3">
+      <div className="sm:col-span-3">
         <label className="label" htmlFor={`title-${id}`}>
           Raid
         </label>
@@ -71,21 +90,36 @@ export default function RaidForm({
       </div>
 
       <div>
-        <label className="label" htmlFor={`when-${id}`}>
-          Starts (your time)
+        <label className="label" htmlFor={`date-${id}`}>
+          Date
         </label>
         <input
-          id={`when-${id}`}
-          type="datetime-local"
+          id={`date-${id}`}
+          type="date"
           className="field"
           required
-          value={local}
-          onChange={(e) => setLocal(e.target.value)}
+          value={dateValue}
+          onChange={(e) => setDate(e.target.value)}
         />
-        <input type="hidden" name="starts_at" value={iso} />
       </div>
 
-      <div className="sm:col-span-2">
+      <div>
+        <label className="label" htmlFor={`time-${id}`}>
+          Start time <span className="normal-case text-stone-600">(yours)</span>
+        </label>
+        <input
+          id={`time-${id}`}
+          type="time"
+          className="field"
+          required
+          value={timeValue}
+          onChange={(e) => setTime(e.target.value)}
+        />
+      </div>
+
+      <input type="hidden" name="starts_at" value={iso} />
+
+      <div className="sm:col-span-3">
         <label className="label" htmlFor={`note-${id}`}>
           Note <span className="normal-case text-stone-600">(optional)</span>
         </label>
@@ -100,8 +134,10 @@ export default function RaidForm({
         />
       </div>
 
-      <div className="sm:col-span-2">
-        <button type="submit" className="btn btn-ember" disabled={!iso}>
+      <div className="sm:col-span-3">
+        {/* Never disabled: the required fields above make the browser point
+            at whatever is missing, which a greyed-out button never did. */}
+        <button type="submit" className="btn btn-ember">
           {submitLabel}
         </button>
       </div>
