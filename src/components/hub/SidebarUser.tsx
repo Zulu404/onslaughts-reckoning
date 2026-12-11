@@ -67,6 +67,7 @@ export default async function SidebarUser() {
       </p>
 
       <div className="space-y-0.5 px-2">
+        <NavLink href="/raids" label="Raids" />
         <NavLink
           href="/join"
           label={

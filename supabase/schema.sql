@@ -414,6 +414,242 @@ create policy recruitment_delete on public.recruitment
 grant select on public.recruitment to anon, authenticated;
 grant insert, update, delete on public.recruitment to authenticated;
 
+-- ────────────────────────────────────────────────────────────────── raids ────
+
+-- A raid night. Admins create them; every signed-in member can read them.
+-- Size decides how many parties the group builder offers: 10 = 2, 20 = 4,
+-- 40 = 8, five players each, as in game.
+create table if not exists public.raids (
+  id         uuid primary key default gen_random_uuid(),
+  title      text not null check (char_length(btrim(title)) between 2 and 60),
+  size       smallint not null check (size in (10, 20, 40)),
+  starts_at  timestamptz not null,
+  note       text check (note is null or char_length(note) <= 280),
+  created_by uuid references public.members (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists raids_starts_at_idx on public.raids (starts_at);
+
+-- One sign-up per player per raid, on one of their characters. `group_no` is
+-- the party an admin put them in; null means not placed (the bench).
+create table if not exists public.raid_signups (
+  id           uuid primary key default gen_random_uuid(),
+  raid_id      uuid not null references public.raids (id) on delete cascade,
+  member_id    uuid not null references public.members (id) on delete cascade,
+  character_id uuid not null references public.characters (id) on delete cascade,
+  status       text not null check (status in ('Signed', 'Tentative', 'Absent')),
+  group_no     smallint check (group_no between 1 and 8),
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now(),
+  unique (raid_id, member_id)
+);
+
+create index if not exists raid_signups_raid_idx on public.raid_signups (raid_id);
+
+alter table public.raids        enable row level security;
+alter table public.raid_signups enable row level security;
+
+-- Members only: a signed-out visitor sees nothing.
+drop policy if exists raids_select on public.raids;
+create policy raids_select on public.raids
+  for select using (
+    exists (select 1 from public.members where user_id = auth.uid())
+  );
+
+drop policy if exists raids_insert on public.raids;
+create policy raids_insert on public.raids
+  for insert with check (public.is_officer());
+
+drop policy if exists raids_update on public.raids;
+create policy raids_update on public.raids
+  for update using (public.is_officer());
+
+drop policy if exists raids_delete on public.raids;
+create policy raids_delete on public.raids
+  for delete using (public.is_officer());
+
+drop policy if exists raid_signups_select on public.raid_signups;
+create policy raid_signups_select on public.raid_signups
+  for select using (
+    exists (select 1 from public.members where user_id = auth.uid())
+  );
+
+grant select on public.raids, public.raid_signups to authenticated;
+grant insert, update, delete on public.raids to authenticated;
+-- No direct writes to sign-ups: they go through the functions below, so a
+-- member cannot place themselves in a group or sign up someone else.
+
+-- Everything the raid pages show about a sign-up, in one read. SECURITY
+-- DEFINER (the view default) so members can see each other's characters here
+-- without opening up the characters table; the where clause keeps it to
+-- signed-in members, as the tables themselves are.
+create or replace view public.raid_signup_details as
+  select s.id,
+         s.raid_id,
+         s.member_id,
+         s.character_id,
+         s.status,
+         s.group_no,
+         s.created_at,
+         c.name,
+         c.class,
+         c.role,
+         m.discord_username
+    from public.raid_signups s
+    join public.characters c on c.id = s.character_id
+    join public.members m on m.id = s.member_id
+   where exists (select 1 from public.members where user_id = auth.uid());
+
+revoke all on public.raid_signup_details from anon;
+grant select on public.raid_signup_details to authenticated;
+
+-- Sign up, or change an existing sign-up, for the calling player. Switching
+-- character or answering Absent takes them out of their group, since the spot
+-- was planned around the old answer.
+create or replace function public.raid_sign_up(
+  p_raid_id uuid, p_character_id uuid, p_status text
+)
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+declare
+  v_member uuid;
+begin
+  select id into v_member from public.members where user_id = auth.uid();
+  if v_member is null then
+    raise exception 'not a member';
+  end if;
+  if p_status not in ('Signed', 'Tentative', 'Absent') then
+    raise exception 'bad status';
+  end if;
+  if not exists (
+    select 1 from public.characters
+     where id = p_character_id and member_id = v_member
+  ) then
+    raise exception 'not your character';
+  end if;
+  -- An hour of grace so a late answer on the night still counts.
+  if not exists (
+    select 1 from public.raids
+     where id = p_raid_id and starts_at > now() - interval '1 hour'
+  ) then
+    raise exception 'raid closed';
+  end if;
+
+  insert into public.raid_signups (raid_id, member_id, character_id, status)
+  values (p_raid_id, v_member, p_character_id, p_status)
+  on conflict (raid_id, member_id) do update
+     set status       = excluded.status,
+         character_id = excluded.character_id,
+         group_no     = case
+                          when excluded.status = 'Absent'
+                            or excluded.character_id <> raid_signups.character_id
+                          then null
+                          else raid_signups.group_no
+                        end,
+         updated_at   = now();
+end;
+$$;
+
+create or replace function public.raid_withdraw(p_raid_id uuid)
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+begin
+  delete from public.raid_signups
+   where raid_id = p_raid_id
+     and member_id = (select id from public.members where user_id = auth.uid());
+end;
+$$;
+
+-- Admins only: replace every group placement for a raid in one go. Takes
+-- {"<signup id>": <group number or null>}; anyone left out goes to the bench.
+-- Checks each party holds at most five and fits the raid's size.
+create or replace function public.set_raid_groups(p_raid_id uuid, p_groups jsonb)
+  returns void
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+declare
+  v_size  smallint;
+  v_parties int;
+begin
+  if not public.is_officer() then
+    raise exception 'admins only';
+  end if;
+
+  select size into v_size from public.raids where id = p_raid_id for update;
+  if v_size is null then
+    raise exception 'raid not found';
+  end if;
+  v_parties := v_size / 5;
+
+  if exists (
+    select 1 from jsonb_each(p_groups) e
+     where jsonb_typeof(e.value) <> 'null'
+       and (jsonb_typeof(e.value) <> 'number'
+            or (e.value)::int not between 1 and v_parties)
+  ) then
+    raise exception 'bad group';
+  end if;
+
+  if exists (
+    select 1 from jsonb_each(p_groups) e
+     where jsonb_typeof(e.value) = 'number'
+     group by (e.value)::int
+    having count(*) > 5
+  ) then
+    raise exception 'group full';
+  end if;
+
+  update public.raid_signups s
+     set group_no = case
+                      when jsonb_typeof(p_groups -> s.id::text) = 'number'
+                       and s.status <> 'Absent'
+                      then (p_groups ->> s.id::text)::smallint
+                      else null
+                    end
+   where s.raid_id = p_raid_id;
+end;
+$$;
+
+-- Shrinking a raid (say 40 to 10) sends anyone in a party that no longer
+-- exists back to the bench, so no one is left in an invisible group.
+create or replace function public.bench_after_raid_resize()
+  returns trigger
+  language plpgsql
+  security definer
+  set search_path = public, pg_temp
+as $$
+begin
+  update public.raid_signups
+     set group_no = null
+   where raid_id = new.id
+     and group_no > new.size / 5;
+  return new;
+end;
+$$;
+
+drop trigger if exists raids_bench_after_resize on public.raids;
+create trigger raids_bench_after_resize
+  after update of size on public.raids
+  for each row
+  when (new.size < old.size)
+  execute function public.bench_after_raid_resize();
+
+revoke all on function public.raid_sign_up(uuid, uuid, text) from public, anon;
+revoke all on function public.raid_withdraw(uuid) from public, anon;
+revoke all on function public.set_raid_groups(uuid, jsonb) from public, anon;
+grant execute on function public.raid_sign_up(uuid, uuid, text) to authenticated;
+grant execute on function public.raid_withdraw(uuid) to authenticated;
+grant execute on function public.set_raid_groups(uuid, jsonb) to authenticated;
+
 -- ─────────────────────────────────────────────────────── first officer ────
 -- Sign in through the site once, then run this with your own Discord username
 -- to give yourself the officer view:

@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { DISCORD_INVITE, DiscordIcon } from "@/components/DiscordLink";
 import SidebarUser, { SidebarUserFallback } from "./SidebarUser";
 import NavLink from "./NavLink";
+import NextRaid from "./NextRaid";
 import { GUILD_PAGES } from "./nav-config";
 
 /**
@@ -50,7 +51,14 @@ export default function HubShell({ children }: { children: ReactNode }) {
             Discord does not join the guild's server, so the link has to stay
             reachable from inside the site, but it is a destination elsewhere
             rather than a page of this one. */}
-        <div className="mt-auto border-t border-stone-900/80 px-3 py-3">
+        {/* Pushed to the foot of the column, above the Discord link. */}
+        <div className="mt-auto">
+          <Suspense fallback={null}>
+            <NextRaid />
+          </Suspense>
+        </div>
+
+        <div className="border-t border-stone-900/80 px-3 py-3">
           <a
             href={DISCORD_INVITE}
             target="_blank"

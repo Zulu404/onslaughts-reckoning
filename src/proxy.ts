@@ -51,6 +51,7 @@ export const config = {
     "/join/:path*",
     "/roster/:path*",
     "/admin/:path*",
+    "/raids/:path*",
     "/auth/:path*",
   ],
 };
